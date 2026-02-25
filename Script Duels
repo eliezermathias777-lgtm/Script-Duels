@@ -1,0 +1,278 @@
+loadstring([[
+
+-- Murder vs Sheriff DUELS - ESP + Aimbot + Tracers (Grok Edition 2026 - Rayfield GUI)
+
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local Settings = {
+    ESP_ENABLED = true,
+    AIMBOT_ENABLED = false,
+    SILENT_AIM = true,
+    TRACERS_ENABLED = true,
+    TEAM_CHECK = true
+}
+
+local COLORS = {
+    Murderer = Color3.fromRGB(255, 80, 80),
+    Sheriff   = Color3.fromRGB(80, 80, 255),
+    Innocent  = Color3.fromRGB(80, 255, 80),
+    TeamMate  = Color3.fromRGB(200, 200, 0)
+}
+
+local ESP_OBJECTS = {}
+local TRACER_LINES = {}
+
+local function getRole(player)
+    if not player.Character then return "Innocent" end
+    
+    if player.Team then
+        local tn = player.Team.Name:lower()
+        if tn:find("murder") or tn:find("red") then return "Murderer" end
+        if tn:find("sheriff") or tn:find("blue") then return "Sheriff" end
+    end
+    
+    if player.TeamColor then
+        local c = player.TeamColor.Color
+        if c.R > 0.9 and c.G < 0.3 then return "Murderer" end
+        if c.B > 0.9 and c.R < 0.3 then return "Sheriff" end
+    end
+    
+    for _, item in ipairs(player.Character:GetChildren()) do
+        if item:IsA("Tool") then
+            local n = item.Name:lower()
+            if n:find("knife") or n:find("blade") or n:find("dagger") then return "Murderer" end
+            if n:find("gun") or n:find("revolver") or n:find("pistol") then return "Sheriff" end
+        end
+    end
+    
+    for _, item in ipairs(player.Backpack:GetChildren()) do
+        if item:IsA("Tool") and item.Name:lower():find("gun") then return "Sheriff" end
+    end
+    
+    return "Innocent"
+end
+
+local function isTeammate(player)
+    if not Settings.TEAM_CHECK then return false end
+    if not player.Team or not LocalPlayer.Team then return false end
+    return player.Team == LocalPlayer.Team
+end
+
+local function createESP(player)
+    if player == LocalPlayer or not player.Character then return end
+    
+    local char = player.Character
+    local root = char:WaitForChild("HumanoidRootPart", 5)
+    local hum = char:WaitForChild("Humanoid", 5)
+    if not root or not hum then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.FillTransparency = 0.35
+    highlight.OutlineTransparency = 0.1
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.Parent = char
+
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.new(0, 220, 0, 70)
+    bb.StudsOffset = Vector3.new(0, 3.2, 0)
+    bb.AlwaysOnTop = true
+    bb.Parent = root
+
+    local frame = Instance.new("Frame", bb)
+    frame.Size = UDim2.new(1,0,1,0)
+    frame.BackgroundTransparency = 1
+
+    local nameLabel = Instance.new("TextLabel", frame)
+    nameLabel.Size = UDim2.new(1,0,0.45,0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.TextColor3 = Color3.new(1,1,1)
+    nameLabel.TextScaled = true
+    nameLabel.Font = Enum.Font.GothamBlack
+
+    local infoLabel = Instance.new("TextLabel", frame)
+    infoLabel.Size = UDim2.new(1,0,0.55,0)
+    infoLabel.Position = UDim2.new(0,0,0.45,0)
+    infoLabel.BackgroundTransparency = 1
+    infoLabel.Text = "Loading..."
+    infoLabel.TextColor3 = Color3.new(1,1,1)
+    infoLabel.TextScaled = true
+    infoLabel.Font = Enum.Font.Gotham
+
+    ESP_OBJECTS[player] = {highlight = highlight, bb = bb, name = nameLabel, info = infoLabel}
+end
+
+local function updateVisuals()
+    for player, objs in pairs(ESP_OBJECTS) do
+        if player.Character and player.Character:FindFirstChild("HumanoidRootPart") and player.Character:FindFirstChild("Humanoid") then
+            local hum = player.Character.Humanoid
+            local root = player.Character.HumanoidRootPart
+            
+            if hum.Health > 0 then
+                local role = getRole(player)
+                local dist = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")) 
+                    and math.floor((LocalPlayer.Character.HumanoidRootPart.Position - root.Position).Magnitude) 
+                    or 0
+                
+                local isAlly = isTeammate(player)
+                local displayRole = isAlly and "Teammate" or role
+                
+                objs.info.Text = displayRole .. " | " .. dist .. "m | " .. math.floor(hum.Health) .. " HP"
+                objs.highlight.FillColor = isAlly and COLORS.TeamMate or COLORS[role] or COLORS.Innocent
+                objs.highlight.Enabled = Settings.ESP_ENABLED and (not isAlly or not Settings.TEAM_CHECK)
+                
+                local line = TRACER_LINES[player]
+                local screenPos, onScreen = Camera:WorldToViewportPoint(root.Position + Vector3.new(0, 3, 0))
+                if onScreen and Settings.TRACERS_ENABLED and not isAlly then
+                    if not line then
+                        line = Drawing.new("Line")
+                        line.Thickness = 1.8
+                        line.Transparency = 0.65
+                        TRACER_LINES[player] = line
+                    end
+                    line.Color = COLORS[role] or Color3.new(1,1,1)
+                    line.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+                    line.To = Vector2.new(screenPos.X, screenPos.Y)
+                    line.Visible = true
+                elseif line then
+                    line.Visible = false
+                end
+            else
+                objs.highlight.Enabled = false
+            end
+        else
+            if objs.highlight then objs.highlight:Destroy() end
+            if objs.bb then objs.bb:Destroy() end
+            if TRACER_LINES[player] then TRACER_LINES[player]:Remove() TRACER_LINES[player] = nil end
+            ESP_OBJECTS[player] = nil
+        end
+    end
+end
+
+local function getClosestEnemy()
+    local closest, minDist = nil, math.huge
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+    
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p \~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") and p.Character.Humanoid.Health > 0 then
+            if isTeammate(p) then continue end
+            local dist = (myRoot.Position - p.Character.HumanoidRootPart.Position).Magnitude
+            if dist < minDist then
+                minDist = dist
+                closest = p
+            end
+        end
+    end
+    return closest
+end
+
+RunService.RenderStepped:Connect(function()
+    if not Settings.AIMBOT_ENABLED then return end
+    
+    local target = getClosestEnemy()
+    if not target or not target.Character or not target.Character:FindFirstChild("Head") then return end
+    
+    local head = target.Character.Head
+    
+    if Settings.SILENT_AIM then
+        -- Silent aim básico (expandir si necesitas hook real)
+    else
+        local targetCFrame = CFrame.lookAt(Camera.CFrame.Position, head.Position)
+        Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, 0.22)
+    end
+end)
+
+for _, plr in ipairs(Players:GetPlayers()) do
+    task.spawn(createESP, plr)
+    plr.CharacterAdded:Connect(function() task.wait(0.8) createESP(plr) end)
+end
+
+Players.PlayerAdded:Connect(function(plr)
+    plr.CharacterAdded:Connect(function() task.wait(0.8) createESP(plr) end)
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+    if ESP_OBJECTS[plr] then
+        local o = ESP_OBJECTS[plr]
+        if o.highlight then o.highlight:Destroy() end
+        if o.bb then o.bb:Destroy() end
+        ESP_OBJECTS[plr] = nil
+    end
+    if TRACER_LINES[plr] then TRACER_LINES[plr]:Remove() TRACER_LINES[plr] = nil end
+end)
+
+RunService.RenderStepped:Connect(updateVisuals)
+
+local Window = Rayfield:CreateWindow({
+    Name = "Murder vs Sheriff Duels - Grok 2026",
+    LoadingTitle = "Grok Edition",
+    LoadingSubtitle = "by xAI • 2026",
+    ConfigurationSaving = { Enabled = true, FolderName = "GrokMurderDuels", FileName = "Settings" },
+    KeySystem = false,
+    ToggleUIKeybind = Enum.KeyCode.RightShift
+})
+
+local MainTab = Window:CreateTab("Main", 4483362458)
+
+MainTab:CreateSection("Visuals")
+
+MainTab:CreateToggle({
+    Name = "ESP",
+    CurrentValue = Settings.ESP_ENABLED,
+    Callback = function(Value)
+        Settings.ESP_ENABLED = Value
+        Rayfield:Notify({Title = "ESP", Content = Value and "Activado" or "Desactivado", Duration = 3})
+    end,
+})
+
+MainTab:CreateToggle({
+    Name = "Tracers",
+    CurrentValue = Settings.TRACERS_ENABLED,
+    Callback = function(Value)
+        Settings.TRACERS_ENABLED = Value
+        Rayfield:Notify({Title = "Tracers", Content = Value and "ON" or "OFF", Duration = 2.5})
+    end,
+})
+
+MainTab:CreateToggle({
+    Name = "Team Check",
+    CurrentValue = Settings.TEAM_CHECK,
+    Callback = function(Value)
+        Settings.TEAM_CHECK = Value
+    end,
+})
+
+MainTab:CreateSection("Combat")
+
+MainTab:CreateToggle({
+    Name = "Aimbot",
+    CurrentValue = Settings.AIMBOT_ENABLED,
+    Callback = function(Value)
+        Settings.AIMBOT_ENABLED = Value
+        Rayfield:Notify({Title = "Aimbot", Content = Value and "Activado" or "Desactivado", Duration = 3})
+    end,
+})
+
+MainTab:CreateToggle({
+    Name = "Silent Aim (Experimental)",
+    CurrentValue = Settings.SILENT_AIM,
+    Callback = function(Value)
+        Settings.SILENT_AIM = Value
+    end,
+})
+
+Rayfield:Notify({
+    Title = "Script Cargado",
+    Content = "Menú con Right Shift • ¡Disfruta!",
+    Duration = 6
+})
+
+print("🔥 Grok 2026 Murder vs Sheriff cargado con Rayfield!")
+
+]] )()
